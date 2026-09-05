@@ -113,12 +113,8 @@ dependencies {
 
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.espresso.core)
-    androidTestImplementation(libs.compose.ui.test.junit4)
-    androidTestImplementation(platform(libs.compose.bom))
 
     debugImplementation(libs.compose.ui.tooling)
-    debugImplementation(libs.compose.ui.test.manifest)
-    debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.tiles.tooling)
 
     ksp(libs.room.compiler)
