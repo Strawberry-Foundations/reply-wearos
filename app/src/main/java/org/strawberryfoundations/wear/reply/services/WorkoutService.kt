@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
@@ -12,6 +13,8 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
+import androidx.wear.tiles.TileService
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +29,7 @@ import org.strawberryfoundations.wear.reply.room.entities.ExerciseGroup
 import org.strawberryfoundations.wear.reply.room.entities.SessionStatus
 import org.strawberryfoundations.wear.reply.room.entities.WorkoutSession
 import org.strawberryfoundations.wear.reply.room.entities.getExerciseGroupEmoji
+import org.strawberryfoundations.wear.reply.tile.MainTileService
 
 class WorkoutService : Service() {
     private val binder = WorkoutBinder()
@@ -44,10 +48,12 @@ class WorkoutService : Service() {
                 putExtra("EXERCISE_NAME", "Workout")
             }
             context.startForegroundService(intent)
+            requestTileUpdate(context)
         }
 
         fun stopService(context: Context) {
             context.stopService(Intent(context, WorkoutService::class.java))
+            requestTileUpdate(context)
         }
 
         fun updateSession(context: Context, session: WorkoutSession) {
@@ -59,9 +65,30 @@ class WorkoutService : Service() {
                 putExtra("STARTED_AT", session.startedAt)
                 putExtra("ELAPSED_SECONDS", session.elapsedSeconds)
                 putExtra("SETS_COMPLETED", session.setsCompleted)
+                putExtra("TOTAL_SETS", session.totalSets ?: -1)
                 putExtra("CURRENT_WEIGHT", session.currentWeight)
+                putExtra("REST_TIMER_SECONDS", session.restTimerSeconds)
+                putExtra("IS_RESTING", session.isResting)
             }
             context.startService(intent)
+            requestTileUpdate(context)
+        }
+
+        private fun requestTileUpdate(context: Context) {
+            val appContext = context.applicationContext
+            runCatching {
+                TileService.getUpdater(appContext)
+                    .requestUpdate(MainTileService::class.java)
+            }
+            runCatching {
+                ComplicationDataSourceUpdateRequester.create(
+                    appContext,
+                    ComponentName(
+                        appContext,
+                        org.strawberryfoundations.wear.reply.complication.ReplyComplicationService::class.java
+                    )
+                ).requestUpdateAll()
+            }
         }
     }
 
@@ -119,7 +146,10 @@ class WorkoutService : Service() {
         val startedAt = getLongExtra("STARTED_AT", -1L)
         val elapsedSeconds = getLongExtra("ELAPSED_SECONDS", 0L)
         val setsCompleted = getIntExtra("SETS_COMPLETED", 0)
+        val totalSetsRaw = getIntExtra("TOTAL_SETS", -1)
         val currentWeight = getDoubleExtra("CURRENT_WEIGHT", 0.0)
+        val restTimerSeconds = getIntExtra("REST_TIMER_SECONDS", 0)
+        val isResting = getBooleanExtra("IS_RESTING", false)
 
         if (sessionId == -1L || exerciseId == -1L || startedAt == -1L) return null
 
@@ -130,7 +160,10 @@ class WorkoutService : Service() {
             status = SessionStatus.valueOf(statusName),
             currentWeight = currentWeight,
             setsCompleted = setsCompleted,
+            totalSets = totalSetsRaw.takeIf { it > 0 },
             elapsedSeconds = elapsedSeconds,
+            restTimerSeconds = restTimerSeconds,
+            isResting = isResting,
             updatedAt = System.currentTimeMillis()
         )
     }

@@ -15,6 +15,8 @@ import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,7 +29,7 @@ import java.io.InputStream
 
 
 class SyncListenerService : WearableListenerService() {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val channelCallback = object : ChannelClient.ChannelCallback() {
         override fun onChannelOpened(channel: ChannelClient.Channel) {
@@ -63,6 +65,7 @@ class SyncListenerService : WearableListenerService() {
 
     override fun onDestroy() {
         Wearable.getChannelClient(this).unregisterChannelCallback(channelCallback)
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -152,7 +155,7 @@ class SyncListenerService : WearableListenerService() {
                 scope.launch {
                     try {
                         val db = AppDatabase.getInstance(applicationContext)
-                        val exercises = db.trainingDao().getAll().first()
+                        val exercises = db.trainingDao().getAllIncludingArchivedOnce()
                         val sessions = db.workoutSessionDao().getAll().first()
 
                         DataSyncSenderFromWearable.sendDbSnapshot(applicationContext, exercises, sessions)

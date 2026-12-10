@@ -68,4 +68,13 @@ interface WorkoutSessionDao {
 
     @Query("SELECT COUNT(*) FROM workout_sessions WHERE status = 'ACTIVE' OR status = 'PAUSED'")
     suspend fun countActiveSessions(): Int
+
+    @Query("SELECT COUNT(*) FROM workout_sessions WHERE status = 'COMPLETED'")
+    suspend fun countCompletedSessions(): Int
+
+    @Query("SELECT * FROM workout_sessions WHERE status = 'ACTIVE' OR status = 'PAUSED' ORDER BY started_at DESC LIMIT 1")
+    suspend fun getActiveSessionOnce(): WorkoutSession?
+
+    @Query("SELECT * FROM workout_sessions ORDER BY started_at DESC LIMIT 1")
+    suspend fun getLatestSessionOnce(): WorkoutSession?
 }

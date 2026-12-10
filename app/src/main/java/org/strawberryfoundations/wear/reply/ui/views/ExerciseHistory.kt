@@ -1,7 +1,8 @@
 package org.strawberryfoundations.wear.reply.ui.views
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
@@ -22,27 +24,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import kotlinx.serialization.json.Json
 import org.strawberryfoundations.material.symbols.MaterialSymbols
 import org.strawberryfoundations.material.symbols.default.Check
@@ -50,41 +54,54 @@ import org.strawberryfoundations.wear.reply.R
 import org.strawberryfoundations.wear.reply.room.entities.SessionStatus
 import org.strawberryfoundations.wear.reply.room.entities.WorkoutSession
 import org.strawberryfoundations.wear.reply.room.entities.WorkoutSet
+import org.strawberryfoundations.wear.reply.room.entities.formatWeight
+import org.strawberryfoundations.wear.reply.room.entities.formatWeightValue
+import org.strawberryfoundations.wear.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.wear.reply.room.viewmodels.WorkoutSessionViewModel
+import org.strawberryfoundations.wear.reply.ui.theme.AppColors
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ExerciseHistory(
     exerciseId: Long,
-    sessionViewModel: WorkoutSessionViewModel = viewModel()
+    sessionViewModel: WorkoutSessionViewModel = viewModel(),
+    exerciseViewModel: ExerciseViewModel = viewModel()
 ) {
-    val listState = rememberScalingLazyListState()
-    val rotaryFocusRequester = remember { FocusRequester() }
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
     var selectedSession by remember { mutableStateOf<WorkoutSession?>(null) }
 
+    val trainings by exerciseViewModel.trainings.collectAsState()
+    val archivedTrainings by exerciseViewModel.archivedTrainings.collectAsState()
+    val weightUnit = remember(trainings, archivedTrainings, exerciseId) {
+        (trainings.firstOrNull { it.id == exerciseId }
+            ?: archivedTrainings.firstOrNull { it.id == exerciseId })
+            ?.weightUnit ?: "kg"
+    }
+
     val workoutSessions by sessionViewModel.allSessions.collectAsState(initial = emptyList())
-    val exerciseSessions = workoutSessions.filter { it.exerciseId == exerciseId }.sortedByDescending { it.startedAt }
+    val exerciseSessions = workoutSessions
+        .filter { it.exerciseId == exerciseId }
+        .sortedByDescending { it.startedAt }
 
     ScreenScaffold(
         scrollState = listState
     ) { paddingValues ->
-        ScalingLazyColumn(
+        TransformingLazyColumn(
             state = listState,
             contentPadding = paddingValues,
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(rotaryFocusRequester)
-                .requestFocusOnHierarchyActive()
-                .rotaryScrollable(
-                    behavior = RotaryScrollableDefaults.behavior(listState),
-                    focusRequester = rotaryFocusRequester
-                ),
-            autoCentering = null
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item {
-                ListHeader {
+                ListHeader(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.History,
@@ -92,12 +109,12 @@ fun ExerciseHistory(
                             modifier = Modifier
                                 .padding(end = 8.dp)
                                 .size(20.dp),
-                            tint = Color(0xFFFFFFFF)
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(R.string.history),
                             style = MaterialTheme.typography.displayLarge,
-                            color = Color(0xFFFFFFFF),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -111,20 +128,27 @@ fun ExerciseHistory(
                             .fillMaxWidth()
                             .padding(16.dp),
                         textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
-                items(exerciseSessions.size) { index ->
+                items(
+                    count = exerciseSessions.size,
+                    key = { exerciseSessions[it].id }
+                ) { index ->
                     val session = exerciseSessions[index]
-                    SessionListItem(session) {
-                        selectedSession = session
-                    }
+                    SessionListItem(
+                        session = session,
+                        weightUnit = weightUnit,
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                        onClick = { selectedSession = session }
+                    )
                 }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -132,76 +156,94 @@ fun ExerciseHistory(
     if (selectedSession != null) {
         SessionDetailScreen(
             session = selectedSession!!,
+            weightUnit = weightUnit,
             onDismiss = { selectedSession = null }
         )
     }
 }
 
 @Composable
-private fun SessionListItem(session: WorkoutSession, onClick: () -> Unit) {
-    val sdf = remember { SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()) }
+private fun SessionListItem(
+    session: WorkoutSession,
+    weightUnit: String,
+    transformation: SurfaceTransformation,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val sdf = remember(locale) { SimpleDateFormat("dd.MM.yy HH:mm", locale) }
     val dateStr = sdf.format(Date(session.startedAt))
     val isCompleted = session.status == SessionStatus.COMPLETED
-    val statusColor = if (isCompleted) Color(0xFF4CAF50) else Color(0xFFF44336)
+    val statusColor = if (isCompleted) AppColors.Positive else AppColors.Negative
     val statusText = if (isCompleted) "✓" else "✕"
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(12.dp)
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        transformation = transformation,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = dateStr,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = statusText,
-                color = statusColor,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "${session.currentWeight} kg",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Text(
-                text = "${session.setsCompleted} Sätze",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = dateStr,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatWeight(session.currentWeight, weightUnit),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "${session.setsCompleted} ${stringResource(R.string.sets)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun SessionDetailScreen(session: WorkoutSession, onDismiss: () -> Unit) {
-    val listState = rememberScalingLazyListState()
-    val rotaryFocusRequester = remember { FocusRequester() }
-    var isVisible by remember { mutableStateOf(true) }
+private fun SessionDetailScreen(
+    session: WorkoutSession,
+    weightUnit: String,
+    onDismiss: () -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
-    val sets = try {
-        Json.decodeFromString<List<WorkoutSet>>(session.setsHistory)
-    } catch (_: Exception) {
-        emptyList()
+    val sets = remember(session.setsHistory) {
+        try {
+            Json.decodeFromString<List<WorkoutSet>>(session.setsHistory)
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
-    val totalVolume = sets.sumOf { (it.weight * it.reps).toLong() }.toDouble()
+    val totalVolume = sets.sumOf { it.weight * it.reps }
 
-    val sdf = remember { SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()) }
+    val locale = LocalConfiguration.current.locales[0]
+    val sdf = remember(locale) { SimpleDateFormat("dd.MM.yy HH:mm", locale) }
     val dateStr = sdf.format(Date(session.startedAt))
 
     val mins = session.elapsedSeconds / 60
@@ -209,21 +251,21 @@ private fun SessionDetailScreen(session: WorkoutSession, onDismiss: () -> Unit) 
     val timeStr = "${mins}m ${secs}s"
 
     Dialog(
-        visible = isVisible,
-        onDismissRequest = {
-            isVisible = false
-            onDismiss()
-        }
+        visible = true,
+        onDismissRequest = onDismiss
     ) {
         ScreenScaffold(
             scrollState = listState,
             edgeButton = {
                 EdgeButton(
-                    onClick = {
-                        isVisible = false
-                        onDismiss()
-                    },
+                    onClick = onDismiss,
                     buttonSize = EdgeButtonSize.Large,
+                    modifier = Modifier.scrollable(
+                        state = listState,
+                        orientation = Orientation.Vertical,
+                        reverseDirection = true,
+                        overscrollEffect = rememberOverscrollEffect(),
+                    ),
                 ) {
                     Icon(
                         MaterialSymbols.Default.Check,
@@ -232,60 +274,66 @@ private fun SessionDetailScreen(session: WorkoutSession, onDismiss: () -> Unit) 
                 }
             }
         ) { paddingValues ->
-            ScalingLazyColumn(
+            TransformingLazyColumn(
                 state = listState,
                 contentPadding = paddingValues,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(rotaryFocusRequester)
-                    .requestFocusOnHierarchyActive()
-                    .rotaryScrollable(
-                        behavior = RotaryScrollableDefaults.behavior(listState),
-                        focusRequester = rotaryFocusRequester
-                    ),
-                autoCentering = null
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                item { Spacer(modifier = Modifier.height(12.dp)) }
-
                 item {
-                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.session_details),
-                            style = MaterialTheme.typography.displayLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = dateStr,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                    ListHeader(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = stringResource(R.string.session_details),
+                                style = MaterialTheme.typography.displayLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = dateStr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
                     }
                 }
-
-                item { Spacer(modifier = Modifier.height(12.dp)) }
 
                 item {
                     DetailRowItem(
                         stringResource(R.string.status),
-                        if (session.status == SessionStatus.COMPLETED) stringResource(R.string.completed) else stringResource(R.string.cancelled)
+                        if (session.status == SessionStatus.COMPLETED) {
+                            stringResource(R.string.completed)
+                        } else {
+                            stringResource(R.string.cancelled)
+                        }
                     )
                 }
-                item { DetailRowItem(stringResource(R.string.weight), "${session.currentWeight} kg") }
+                item { DetailRowItem(stringResource(R.string.weight), formatWeight(session.currentWeight, weightUnit)) }
                 item { DetailRowItem(stringResource(R.string.sets), "${session.setsCompleted}") }
                 item { DetailRowItem(stringResource(R.string.duration), timeStr) }
-                item { DetailRowItem(stringResource(R.string.total_volume), "$totalVolume kg") }
-
-                item { Spacer(modifier = Modifier.height(12.dp)) }
+                item { DetailRowItem(stringResource(R.string.total_volume), formatWeight(totalVolume, weightUnit)) }
 
                 if (sets.isNotEmpty()) {
                     item {
                         Text(
                             text = stringResource(R.string.sets_details),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(bottom = 4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 2.dp),
+                            textAlign = TextAlign.Center
                         )
                     }
                     items(sets.size) { index ->
@@ -294,20 +342,31 @@ private fun SessionDetailScreen(session: WorkoutSession, onDismiss: () -> Unit) 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp, horizontal = 8.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(8.dp))
-                                .padding(8.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(text = stringResource(R.string.set) + " ${s.setNumber}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text(text = "${s.weight}kg x ${s.reps}", style = MaterialTheme.typography.bodyMedium)
-                            Text(text = "${vol}kg", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(
+                                text = "${stringResource(R.string.set)} ${s.setNumber}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${formatWeightValue(s.weight)} $weightUnit × ${s.reps}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = formatWeight(vol, weightUnit),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
-
-                item { Spacer(modifier = Modifier.height(24.dp)) }
             }
         }
     }
@@ -322,7 +381,16 @@ private fun DetailRowItem(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-        Text(text = value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }

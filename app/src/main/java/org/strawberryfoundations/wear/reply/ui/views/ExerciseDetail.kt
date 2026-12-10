@@ -1,6 +1,9 @@
 package org.strawberryfoundations.wear.reply.ui.views
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,19 +16,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.Surface
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,22 +37,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.ButtonGroup
@@ -59,7 +59,10 @@ import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import org.strawberryfoundations.material.symbols.MaterialSymbols
 import org.strawberryfoundations.material.symbols.outlined.Delete
 import org.strawberryfoundations.material.symbols.outlined.Edit
@@ -68,13 +71,17 @@ import org.strawberryfoundations.wear.reply.core.AppSettings
 import org.strawberryfoundations.wear.reply.room.entities.Exercise
 import org.strawberryfoundations.wear.reply.room.entities.SessionStatus
 import org.strawberryfoundations.wear.reply.room.entities.WorkoutSession
+import org.strawberryfoundations.wear.reply.room.entities.formatWeight
 import org.strawberryfoundations.wear.reply.room.entities.getExerciseGroupEmoji
 import org.strawberryfoundations.wear.reply.room.entities.getExerciseGroupStringResource
 import org.strawberryfoundations.wear.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.wear.reply.room.viewmodels.WorkoutSessionViewModel
+import org.strawberryfoundations.wear.reply.services.WorkoutService
 import org.strawberryfoundations.wear.reply.ui.composable.DeleteExerciseDialog
 import org.strawberryfoundations.wear.reply.ui.composable.EditExerciseDialog
 import org.strawberryfoundations.wear.reply.ui.composable.StatCard
+import org.strawberryfoundations.wear.reply.ui.theme.AppColors
+import org.strawberryfoundations.wear.reply.ui.theme.contrastColor
 import org.strawberryfoundations.wear.reply.ui.theme.hexToColor
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -92,20 +99,18 @@ fun ExerciseDetail(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
-    val listState = rememberScalingLazyListState()
-    val rotaryFocusRequester = remember { FocusRequester() }
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
-    val cardColor = hexToColor(exercise.color)
-    val textColor = remember(cardColor) {
-        if (cardColor.luminance() > 0.55f) Color.Black else Color.White
-    }
+    val cardColor = remember(exercise.color) { hexToColor(exercise.color) }
+    val textColor = remember(cardColor) { contrastColor(cardColor) }
 
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var trainingToDelete by remember { mutableStateOf<Exercise?>(null) }
 
-    val workoutSessions = sessionViewModel.allSessions.collectAsState(initial = emptyList())
-    val exerciseSessions = workoutSessions.value.filter { it.exerciseId == exercise.id }
+    val workoutSessions by sessionViewModel.allSessions.collectAsState(initial = emptyList())
+    val exerciseSessions = workoutSessions.filter { it.exerciseId == exercise.id }
     val completedSessions = exerciseSessions.filter { it.status == SessionStatus.COMPLETED }
 
     ScreenScaffold(
@@ -118,11 +123,11 @@ fun ExerciseDetail(
                     }
                     val newSession = WorkoutSession(
                         exerciseId = exercise.id,
-                        currentWeight = exercise.weight as Double,
+                        currentWeight = exercise.weight ?: 0.0,
                         status = SessionStatus.ACTIVE
                     )
                     sessionViewModel.insert(newSession) { sessionId ->
-                        org.strawberryfoundations.wear.reply.services.WorkoutService.startService(
+                        WorkoutService.startService(
                             context,
                             newSession.copy(id = sessionId)
                         )
@@ -130,13 +135,20 @@ fun ExerciseDetail(
                     onStartTraining(exercise)
                 },
                 buttonSize = EdgeButtonSize.Large,
+                modifier = Modifier.scrollable(
+                    state = listState,
+                    orientation = Orientation.Vertical,
+                    reverseDirection = true,
+                    overscrollEffect = rememberOverscrollEffect(),
+                ),
                 colors = ButtonDefaults.filledTonalButtonColors().copy(
                     containerColor = cardColor,
                     contentColor = textColor
                 )
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
@@ -145,51 +157,49 @@ fun ExerciseDetail(
                     Text(
                         text = stringResource(R.string.start_exercise),
                         style = MaterialTheme.typography.displayMedium,
-                        modifier = Modifier.padding(start = 4.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
     ) { paddingValues ->
-        ScalingLazyColumn(
+        TransformingLazyColumn(
             state = listState,
             contentPadding = paddingValues,
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(rotaryFocusRequester)
-                .requestFocusOnHierarchyActive()
-                .rotaryScrollable(
-                    behavior = RotaryScrollableDefaults.behavior(listState),
-                    focusRequester = rotaryFocusRequester
-                ),
-            autoCentering = null
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Group icon
             item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                val cookieShape = MaterialShapes.Cookie9Sided.toShape()
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(43.dp)
+                            .size(44.dp)
                             .border(
                                 width = 1.5.dp,
                                 color = MaterialTheme.colorScheme.outline,
-                                shape = MaterialShapes.Cookie9Sided.toShape()
+                                shape = cookieShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Surface(
-                            shape = MaterialShapes.Cookie9Sided.toShape(),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(36.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = cookieShape
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = getExerciseGroupEmoji(exercise.group),
-                                    fontSize = 18.sp
-                                )
-                            }
+                            Text(
+                                text = getExerciseGroupEmoji(exercise.group),
+                                fontSize = 18.sp
+                            )
                         }
                     }
                 }
@@ -199,8 +209,10 @@ fun ExerciseDetail(
             item {
                 Text(
                     text = exercise.name,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 14.sp
+                    style = MaterialTheme.typography.displayLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
@@ -208,13 +220,14 @@ fun ExerciseDetail(
             if (!exercise.altName.isNullOrEmpty()) {
                 item {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Label,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                             tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
@@ -229,13 +242,14 @@ fun ExerciseDetail(
             // Exercise group
             item {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Layers,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Text(
@@ -246,149 +260,102 @@ fun ExerciseDetail(
                 }
             }
 
-            item {
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
+            // Note card
             if (exercise.note.isNotBlank()) {
                 item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.3f),
-                        shape = RoundedCornerShape(16.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = exercise.note,
-                                style = MaterialTheme.typography.bodyMedium,
-                                lineHeight = 20.sp
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = exercise.note,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
 
-            if (exercise.note.isNotBlank()) {
-                item {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-
+            // Weight performance summary
             item {
+                val bestWeight = if (completedSessions.isNotEmpty()) {
+                    completedSessions.maxOf { it.currentWeight }
+                } else {
+                    null
+                }
+
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (completedSessions.isNotEmpty()) {
-                        val bestWeight = completedSessions.maxOf { it.currentWeight }
+                    Text(
+                        text = stringResource(R.string.weight),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold
+                    )
 
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.weight),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.Bold
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        StatCard(
+                            label = stringResource(R.string.last_performance),
+                            value = formatWeight(exercise.weight, exercise.weightUnit),
+                            icon = "⏱️",
+                            iconColor = AppColors.Positive
                         )
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                StatCard(
-                                    label = stringResource(R.string.last_performance),
-                                    value = "${exercise.weight} kg",
-                                    icon = "⏱️",
-                                    iconColor = Color(0xFF4CAF50)
-                                )
-
-                                HorizontalDivider(
-                                    modifier = Modifier
-                                        .fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.background,
-                                    thickness = 2.dp
-                                )
-
-                                StatCard(
-                                    label = stringResource(R.string.best_performance),
-                                    value = "%.1f kg".format(bestWeight),
-                                    icon = "🏆",
-                                    iconColor = Color(0xFFD77F10)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    else {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.weight),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.Bold
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(MaterialTheme.colorScheme.background)
                         )
 
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                StatCard(
-                                    label = stringResource(R.string.last_performance),
-                                    value = "${exercise.weight} kg",
-                                    icon = "⏱️",
-                                    iconColor = Color(0xFF4CAF50)
-                                )
-
-                                HorizontalDivider(
-                                    modifier = Modifier
-                                        .fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.background,
-                                    thickness = 2.dp
-                                )
-
-                                StatCard(
-                                    label = stringResource(R.string.best_performance),
-                                    value = "- kg",
-                                    icon = "🏆",
-                                    iconColor = Color(0xFFD77F10)
-                                )
-                            }
-                        }
+                        StatCard(
+                            label = stringResource(R.string.best_performance),
+                            value = formatWeight(bestWeight, exercise.weightUnit),
+                            icon = "🏆",
+                            iconColor = Color(0xFFD77F10)
+                        )
                     }
                 }
             }
 
-            if (!completedSessions.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-            }
-
+            // Statistics button (>= 2 completed sessions) or info card
             item {
-                if (completedSessions.isNotEmpty()) {
+                if (completedSessions.size >= 2) {
                     Button(
-                        onClick = { onNavigateToStatistics(exercise.id) },
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (settings.useHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            onNavigateToStatistics(exercise.id)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec),
                         colors = ButtonDefaults.filledTonalButtonColors()
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -400,56 +367,56 @@ fun ExerciseDetail(
                             Text(text = stringResource(R.string.statistics))
                         }
                     }
-                }
-                else {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.3f),
-                        shape = RoundedCornerShape(16.dp)
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                            Text(
+                                text = stringResource(R.string.complete_two_trainings),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.complete_two_trainings),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = stringResource(R.string.to_see_progress),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.to_see_progress),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
 
-            item {
-                if (completedSessions.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                }
-                else {
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
-            }
-
+            // History button
             item {
                 Button(
-                    onClick = { onNavigateToHistory(exercise.id) },
-                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (settings.useHapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        }
+                        onNavigateToHistory(exercise.id)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec),
                     colors = ButtonDefaults.filledTonalButtonColors()
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -463,10 +430,35 @@ fun ExerciseDetail(
                 }
             }
 
+            // Archive action
             item {
-                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (settings.useHapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        exerciseViewModel.setArchived(exercise.id, true)
+                        onTrainingDelete()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec),
+                    colors = ButtonDefaults.filledTonalButtonColors()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Archive,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.archive))
+                    }
+                }
             }
 
+            // Edit / Delete actions
             item {
                 val interactionSource1 = remember { MutableInteractionSource() }
                 val interactionSource2 = remember { MutableInteractionSource() }
@@ -474,10 +466,15 @@ fun ExerciseDetail(
                 ButtonGroup(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
                 ) {
                     Button(
-                        onClick = { showEditDialog = true },
+                        onClick = {
+                            if (settings.useHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            showEditDialog = true
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -491,22 +488,26 @@ fun ExerciseDetail(
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.Outlined.Edit,
-                                contentDescription = "Edit"
+                                contentDescription = stringResource(R.string.edit)
                             )
                         }
                     }
 
                     Button(
                         onClick = {
-                            showDeleteDialog = true
+                            if (settings.useHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
                             trainingToDelete = exercise
+                            showDeleteDialog = true
                         },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .animateWidth(interactionSource2),
                         colors = ButtonDefaults.filledTonalButtonColors().copy(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
                         interactionSource = interactionSource2,
                     ) {
@@ -516,7 +517,7 @@ fun ExerciseDetail(
                         ) {
                             Icon(
                                 imageVector = MaterialSymbols.Outlined.Delete,
-                                contentDescription = "Delete"
+                                contentDescription = stringResource(R.string.delete)
                             )
                         }
                     }
@@ -537,17 +538,21 @@ fun ExerciseDetail(
         )
     }
 
-    if (showDeleteDialog) {
+    val pendingDelete = trainingToDelete
+    if (showDeleteDialog && pendingDelete != null) {
         DeleteExerciseDialog(
-            exercise = trainingToDelete!!,
+            exercise = pendingDelete,
             onConfirm = {
-                exerciseViewModel.delete(trainingToDelete!!)
+                exerciseViewModel.delete(pendingDelete)
+                showDeleteDialog = false
+                trainingToDelete = null
                 onTrainingDelete()
             },
             onDismiss = {
                 showDeleteDialog = false
                 trainingToDelete = null
-            }
+            },
+            useHapticFeedback = settings.useHapticFeedback
         )
     }
 }

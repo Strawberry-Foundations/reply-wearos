@@ -31,6 +31,9 @@ class ExerciseViewModel(application: Application): AndroidViewModel(application)
     val trainings: StateFlow<List<Exercise>> = dao.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val archivedTrainings: StateFlow<List<Exercise>> = dao.getAllArchived()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // UI model with precomputed colors to avoid repeated color conversions in Compose
     val trainingsUi: StateFlow<List<ExerciseUi>> = dao.getAll()
         .map { list ->
@@ -61,4 +64,11 @@ class ExerciseViewModel(application: Application): AndroidViewModel(application)
     fun delete(training: Exercise) {
         viewModelScope.launch { dao.delete(training) }
     }
+
+    fun setArchived(id: Long, archived: Boolean) {
+        viewModelScope.launch { dao.setArchived(id, archived) }
+    }
+
+    suspend fun getAllIncludingArchivedOnce(): List<Exercise> =
+        dao.getAllIncludingArchivedOnce()
 }

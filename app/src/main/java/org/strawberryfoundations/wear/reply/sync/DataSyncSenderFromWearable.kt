@@ -17,8 +17,10 @@ object DataSyncSenderFromWearable {
     fun sendDbSnapshot(
         context: Context,
         exercises: List<Exercise>,
-        workoutSessions: List<WorkoutSession>
+        workoutSessions: List<WorkoutSession>,
+        onResult: (Boolean) -> Unit = {}
     ) {
+        val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val snapshot = DbSnapshot(exercises = exercises, workoutSessions = workoutSessions)
@@ -31,15 +33,18 @@ object DataSyncSenderFromWearable {
                 putDataMapReq.dataMap.putAsset("dbAsset", asset)
                 val request = putDataMapReq.asPutDataRequest().setUrgent()
 
-                Wearable.getDataClient(context).putDataItem(request)
+                Wearable.getDataClient(appContext).putDataItem(request)
                     .addOnSuccessListener { _ ->
                         Log.i("DataSyncSenderFromWearable", "Successfully sent DB snapshot to phone: ${exercises.size} exercises, ${workoutSessions.size} sessions")
+                        CoroutineScope(Dispatchers.Main).launch { onResult(true) }
                     }
                     .addOnFailureListener { e ->
                         Log.e("DataSyncSenderFromWearable", "Failed to send snapshot to phone", e)
+                        CoroutineScope(Dispatchers.Main).launch { onResult(false) }
                     }
             } catch (e: Exception) {
                 Log.e("DataSyncSenderFromWearable", "Failed to serialize/send snapshot", e)
+                CoroutineScope(Dispatchers.Main).launch { onResult(false) }
             }
         }
     }

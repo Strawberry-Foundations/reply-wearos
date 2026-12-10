@@ -19,8 +19,8 @@ configure<ApplicationExtension> {
         applicationId = "org.strawberryfoundations.reply"
         minSdk = 33
         targetSdk = 36
-        versionCode = 2_220_001
-        versionName = "2.2.0"
+        versionCode = 3_000_001
+        versionName = "3.0.0"
     }
 
     buildTypes {
@@ -57,7 +57,6 @@ dependencies {
     implementation(libs.splashscreen)
 
     // M3 & Play Services
-    implementation(libs.wear.compose.material)
     implementation(libs.wear.compose.material3)
     implementation(libs.wear.compose.foundation)
     implementation(libs.wear.compose.navigation)
@@ -79,8 +78,6 @@ dependencies {
     implementation(libs.room.runtime)
 
     // Horologist
-    implementation(libs.horologist.compose.layout)
-    implementation(libs.horologist.compose.material)
     implementation(libs.horologist.tiles)
 
     // JSON
@@ -90,6 +87,9 @@ dependencies {
     implementation(libs.tiles)
     implementation(libs.tiles.material)
     implementation(libs.tiles.tooling.preview)
+
+    // Complications
+    implementation(libs.wear.watchface.complications.data.source.ktx)
 
     // Protolayout
     implementation(libs.protolayout.material)

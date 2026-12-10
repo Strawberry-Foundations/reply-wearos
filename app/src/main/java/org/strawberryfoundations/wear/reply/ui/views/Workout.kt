@@ -1,6 +1,5 @@
 package org.strawberryfoundations.wear.reply.ui.views
 
-import android.annotation.SuppressLint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -17,26 +16,34 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.Surface
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,13 +51,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -60,39 +66,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import kotlinx.coroutines.delay
 import org.strawberryfoundations.material.symbols.MaterialSymbols
-import org.strawberryfoundations.material.symbols.default.Check
 import org.strawberryfoundations.material.symbols.filled.Exercise
 import org.strawberryfoundations.wear.reply.R
 import org.strawberryfoundations.wear.reply.core.AppSettings
+import org.strawberryfoundations.wear.reply.room.entities.Exercise
 import org.strawberryfoundations.wear.reply.room.entities.ExerciseGroup
 import org.strawberryfoundations.wear.reply.room.entities.SessionStatus
+import org.strawberryfoundations.wear.reply.room.entities.formatWeight
 import org.strawberryfoundations.wear.reply.room.entities.getExerciseGroupEmoji
 import org.strawberryfoundations.wear.reply.room.entities.getExerciseGroupStringResource
 import org.strawberryfoundations.wear.reply.room.viewmodels.ExerciseViewModel
 import org.strawberryfoundations.wear.reply.room.viewmodels.WorkoutSessionViewModel
+import org.strawberryfoundations.wear.reply.ui.composable.EditExerciseDialog
+import org.strawberryfoundations.wear.reply.ui.theme.AppColors
 import org.strawberryfoundations.wear.reply.ui.theme.contrastColor
 import org.strawberryfoundations.wear.reply.ui.theme.darkenColor
 import org.strawberryfoundations.wear.reply.ui.theme.hexToColor
 
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@SuppressLint("UnrememberedMutableState")
 @Composable
 fun TrainingView(
     viewModel: ExerciseViewModel = viewModel(),
@@ -101,17 +109,22 @@ fun TrainingView(
     onExerciseClick: (Long) -> Unit,
     onActiveWorkoutClick: (Long) -> Unit = {},
 ) {
-    // Basic variable initialization
     val haptic = LocalHapticFeedback.current
     val exercises by viewModel.trainings.collectAsState()
+    val archivedExercises by viewModel.archivedTrainings.collectAsState()
     val activeSession by sessionViewModel.activeSession.collectAsState()
     val exercisesUi by viewModel.trainingsUi.collectAsState(initial = emptyList())
+    val uiById = remember(exercisesUi) { exercisesUi.associateBy { it.exercise.id } }
+
+    var showArchived by remember { mutableStateOf(false) }
+
     val addTrainingText = stringResource(R.string.add_training)
     val noteText = stringResource(R.string.note)
     val noNoteText = stringResource(R.string.no_note)
     val allText = stringResource(R.string.all)
     val exerciseGroups = remember { listOf(null) + ExerciseGroup.entries }
     var selectedGroupIndex by remember { mutableIntStateOf(0) }
+    var showCreateDialog by remember { mutableStateOf(false) }
 
     val filteredExercises by remember(exercises, selectedGroupIndex) {
         derivedStateOf {
@@ -124,20 +137,19 @@ fun TrainingView(
         }
     }
 
-    val listState = rememberScalingLazyListState()
-    val rotaryFocusRequester = remember { FocusRequester() }
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
-    var expandedIndex by remember { mutableIntStateOf(-1) }
-    var bobIndex by remember { mutableIntStateOf(-1) }
+    var expandedExerciseId by remember { mutableStateOf<Long?>(null) }
+    var bobExerciseId by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(bobIndex) {
-        if (bobIndex != -1) {
+    LaunchedEffect(bobExerciseId) {
+        if (bobExerciseId != null) {
             delay(160)
-            bobIndex = -1
+            bobExerciseId = null
         }
     }
 
-    // Screen Scaffold
     ScreenScaffold(
         scrollState = listState,
         edgeButton = {
@@ -146,11 +158,19 @@ fun TrainingView(
                     if (settings.useHapticFeedback) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
+                    showCreateDialog = true
                 },
                 buttonSize = EdgeButtonSize.Large,
+                modifier = Modifier.scrollable(
+                    state = listState,
+                    orientation = Orientation.Vertical,
+                    reverseDirection = true,
+                    overscrollEffect = rememberOverscrollEffect(),
+                ),
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
@@ -159,28 +179,27 @@ fun TrainingView(
                     Text(
                         text = addTrainingText,
                         style = MaterialTheme.typography.displayMedium,
-                        modifier = Modifier.padding(start = 4.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
         }
     ) { paddingValues ->
-        ScalingLazyColumn(
+        TransformingLazyColumn(
             state = listState,
             contentPadding = paddingValues,
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(rotaryFocusRequester)
-                .requestFocusOnHierarchyActive()
-                .rotaryScrollable(
-                    behavior = RotaryScrollableDefaults.behavior(listState),
-                    focusRequester = rotaryFocusRequester
-                ),
-            autoCentering = null
+            modifier = Modifier.fillMaxSize(),
         ) {
             // Title
             item {
-                ListHeader {
+                ListHeader(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = MaterialSymbols.Filled.Exercise,
@@ -188,12 +207,12 @@ fun TrainingView(
                             modifier = Modifier
                                 .padding(end = 8.dp)
                                 .size(20.dp),
-                            tint = Color(0xFFFFFFFF)
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(R.string.workout),
                             style = MaterialTheme.typography.displayLarge,
-                            color = Color(0xFFFFFFFF),
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -201,7 +220,7 @@ fun TrainingView(
 
             // Active workout banner
             if (activeSession != null && activeSession?.status == SessionStatus.ACTIVE) {
-                item {
+                item(key = "active_workout_banner") {
                     val session = activeSession!!
                     val activeExercise = exercises.firstOrNull { it.id == session.exerciseId }
 
@@ -214,7 +233,9 @@ fun TrainingView(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer
                         )
@@ -225,7 +246,9 @@ fun TrainingView(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             ) {
                                 Text(
                                     text = stringResource(R.string.active_workout),
@@ -253,37 +276,33 @@ fun TrainingView(
                             )
 
                             Box(
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(28.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Surface(
-                                    shape = MaterialShapes.Cookie9Sided.toShape(),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .graphicsLayer {
-                                            rotationZ = rotation
-                                        }
-                                ) {}
+                                        .graphicsLayer { rotationZ = rotation }
+                                        .background(
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            shape = MaterialShapes.Cookie9Sided.toShape()
+                                        )
+                                )
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(24.dp)
+                                    tint = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-
                         }
                     }
                 }
             }
 
-            item {
-                // Category name
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
+            // Category label + filter buttons (stable fixed size, no width jumps)
+            if (exercises.isNotEmpty()) {
+                item(key = "category_filter") {
                     val selectedGroup = exerciseGroups[selectedGroupIndex]
                     val categoryText = if (selectedGroup == null) {
                         "🏋 $allText"
@@ -291,97 +310,141 @@ fun TrainingView(
                         "${getExerciseGroupEmoji(selectedGroup)} ${getExerciseGroupStringResource(selectedGroup)}"
                     }
 
-                    Text(
-                        text = categoryText,
-                        style = MaterialTheme.typography.displaySmall,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.padding(4.dp))
-            }
-
-            // Category filter buttons
-            item {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth(0.7f)
-                        .padding(bottom = 12.dp, top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(
-                        space = 6.dp,
-                        alignment = Alignment.CenterHorizontally
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(space = 6.dp)
-                ) {
-                    exerciseGroups.forEachIndexed { index, group ->
-                        val isSelected = selectedGroupIndex == index
-                        val emoji = if (group == null) "🏋" else getExerciseGroupEmoji(group)
-
-                        val scale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.1f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
-                            label = "scale"
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = categoryText,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
 
-                        Button(
-                            onClick = {
-                                if (settings.useHapticFeedback) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                                selectedGroupIndex = index
-                            },
-                            colors = if (isSelected) {
-                                ButtonDefaults.buttonColors()
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors()
-                            },
-                            shape = if (isSelected) {
-                                RoundedCornerShape(16.dp)
-                            } else {
-                                RoundedCornerShape(24.dp)
-                            },
-                            modifier = Modifier
-                                .size(
-                                    width = if (isSelected) 72.dp else 50.dp,
-                                    height = 50.dp
-                                )
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                },
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(0.85f),
+                            maxItemsInEachRow = 3,
+                            horizontalArrangement = Arrangement.spacedBy(
+                                space = 6.dp,
+                                alignment = Alignment.CenterHorizontally
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (isSelected) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = MaterialSymbols.Default.Check,
-                                        contentDescription = "selected",
-                                    )
-                                    Text(
-                                        text = emoji,
-                                        fontSize = 14.sp
-                                    )
-                                }
-                            } else {
-                                Text(
-                                    text = emoji,
-                                    fontSize = 16.sp
+                            exerciseGroups.forEachIndexed { index, group ->
+                                val isSelected = selectedGroupIndex == index
+                                val emoji = if (group == null) "🏋" else getExerciseGroupEmoji(group)
+
+                                val scale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.06f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "categoryScale"
                                 )
+
+                                Button(
+                                    onClick = {
+                                        if (settings.useHapticFeedback) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        selectedGroupIndex = index
+                                    },
+                                    colors = if (isSelected) {
+                                        ButtonDefaults.buttonColors()
+                                    } else {
+                                        ButtonDefaults.filledTonalButtonColors()
+                                    },
+                                    shape = if (isSelected) {
+                                        MaterialShapes.Cookie9Sided.toShape()
+                                    } else {
+                                        CircleShape
+                                    },
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .graphicsLayer {
+                                            scaleX = scale
+                                            scaleY = scale
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = emoji,
+                                            fontSize = 16.sp,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            // Empty states
+            if (exercises.isEmpty()) {
+                item(key = "empty_workouts") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = MaterialShapes.Cookie9Sided.toShape()
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Filled.Exercise,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = stringResource(R.string.empty_workouts_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = stringResource(R.string.empty_workouts_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else if (filteredExercises.isEmpty()) {
+                item(key = "empty_filtered") {
+                    Text(
+                        text = stringResource(R.string.empty_filtered_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
                 }
             }
 
@@ -391,8 +454,7 @@ fun TrainingView(
                 key = { filteredExercises[it].id }
             ) { index ->
                 val exercise = filteredExercises[index]
-                val isExpanded = index == expandedIndex
-                val uiById = remember(exercisesUi) { exercisesUi.associateBy { it.exercise.id } }
+                val isExpanded = expandedExerciseId == exercise.id
                 val ui = uiById[exercise.id]
 
                 val buttonColor = ui?.buttonColor ?: remember(exercise.id, exercise.color) { hexToColor(exercise.color) }
@@ -401,7 +463,7 @@ fun TrainingView(
                 val secondaryTextColor = ui?.secondaryTextColor ?: remember(exercise.id, secondaryBgColor) { contrastColor(secondaryBgColor) }
 
                 val scale by animateFloatAsState(
-                    targetValue = if (bobIndex == index) 1.02f else 1f,
+                    targetValue = if (bobExerciseId == exercise.id) 1.02f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
                         stiffness = Spring.StiffnessMedium
@@ -409,16 +471,18 @@ fun TrainingView(
                     label = "exerciseScale"
                 )
 
-                // Exercise card
                 Button(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
                         }
                         .animateContentSize()
                         .heightIn(min = 48.dp),
+                    transformation = SurfaceTransformation(transformationSpec),
                     onClick = {
                         onExerciseClick(exercise.id)
                         if (settings.useHapticFeedback) {
@@ -427,8 +491,8 @@ fun TrainingView(
                     },
                     onLongClick = {
                         val willExpand = !isExpanded
-                        expandedIndex = if (isExpanded) -1 else index
-                        if (willExpand) bobIndex = index
+                        expandedExerciseId = if (isExpanded) null else exercise.id
+                        if (willExpand) bobExerciseId = exercise.id
                         if (settings.useHapticFeedback) {
                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                         }
@@ -448,23 +512,41 @@ fun TrainingView(
                                 color = fgColor,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(end = 8.dp),
+                                    .padding(end = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = if (isExpanded) 2 else 1,
-                                overflow = if (isExpanded) TextOverflow.Clip else TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis
                             )
 
-                            Box(
-                                modifier = Modifier
-                                    .background(color = secondaryBgColor, shape = CircleShape)
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    "${exercise.weight} kg",
-                                    color = secondaryTextColor,
-                                    style = MaterialTheme.typography.numeralMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                if (exercise.weight != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(color = secondaryBgColor, shape = CircleShape)
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = formatWeight(exercise.weight, exercise.weightUnit),
+                                            color = secondaryTextColor,
+                                            style = MaterialTheme.typography.numeralMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Icon(
+                                    imageVector = if (isExpanded) {
+                                        Icons.Rounded.KeyboardArrowUp
+                                    } else {
+                                        Icons.Rounded.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                    tint = fgColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -485,97 +567,189 @@ fun TrainingView(
                                 )
                             ) + fadeOut()
                         ) {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(
-                                            start = 2.dp,
-                                            end = 8.dp,
-                                            top = 8.dp,
-                                            bottom = 8.dp
-                                        ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val emoji = getExerciseGroupEmoji(exercise.group)
-
-                                    if (selectedGroupIndex == 0) {
-                                        Row {
-                                            Text(
-                                                text = emoji,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = fgColor,
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .padding(end = 6.dp)
-                                            )
-
-                                            Text(
-                                                text = getExerciseGroupStringResource(exercise.group),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 13.sp,
-                                                lineHeight = 14.sp,
-                                                color = fgColor,
-                                            )
-                                        }
-                                    }
-
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 2.dp,
+                                        end = 4.dp,
+                                        top = 8.dp,
+                                        bottom = 4.dp
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (selectedGroupIndex == 0) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.Notes,
-                                                contentDescription = noteText,
-                                                tint = fgColor,
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .padding(end = 6.dp)
-                                            )
-
-                                            Text(
-                                                text = exercise.note.ifBlank { noNoteText },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontSize = 13.sp,
-                                                lineHeight = 14.sp,
-                                                color = fgColor,
-                                                maxLines = 4,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-
-                                        /*
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .background(expBg, RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    if (settings.useHapticFeedback) haptic.performHapticFeedback(
-                                                        HapticFeedbackType.LongPress
-                                                    )
-                                                    bobIndex = index
-                                                }
-                                                .padding(10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = stringResource(R.string.edit),
-                                                tint = fgColor,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }*/
+                                        Text(
+                                            text = getExerciseGroupEmoji(exercise.group),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = fgColor
+                                        )
+                                        Text(
+                                            text = getExerciseGroupStringResource(exercise.group),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = fgColor,
+                                        )
                                     }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Notes,
+                                        contentDescription = noteText,
+                                        tint = fgColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+
+                                    Text(
+                                        text = exercise.note.ifBlank { noNoteText },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = fgColor,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+
+            // Collapsible Archived Exercises Section
+            if (archivedExercises.isNotEmpty()) {
+                item(key = "archived_header") {
+                    Button(
+                        onClick = {
+                            if (settings.useHapticFeedback) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            showArchived = !showArchived
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        colors = ButtonDefaults.filledTonalButtonColors()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Archive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.archived_section, archivedExercises.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showArchived) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (showArchived) {
+                    items(
+                        count = archivedExercises.size,
+                        key = { "archived_${archivedExercises[it].id}" }
+                    ) { index ->
+                        val archived = archivedExercises[index]
+                        Button(
+                            onClick = {
+                                if (settings.useHapticFeedback) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                }
+                                viewModel.setArchived(archived.id, false)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .transformedHeight(this, transformationSpec)
+                                .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
+                            transformation = SurfaceTransformation(transformationSpec),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        text = archived.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (archived.weight != null) {
+                                        Text(
+                                            text = formatWeight(archived.weight, archived.weightUnit),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Unarchive,
+                                    contentDescription = stringResource(R.string.unarchive),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showCreateDialog) {
+        val defaultGroup = exerciseGroups[selectedGroupIndex] ?: ExerciseGroup.OTHER
+        val nextColor = remember(exercises.size) {
+            AppColors.DefaultExercisePresets[exercises.size % AppColors.DefaultExercisePresets.size]
+        }
+        EditExerciseDialog(
+            exercise = Exercise(
+                name = "",
+                weight = null,
+                group = defaultGroup,
+                color = nextColor
+            ),
+            onSave = { newExercise ->
+                viewModel.insert(newExercise)
+                showCreateDialog = false
+            },
+            onDismiss = { showCreateDialog = false },
+            settings = settings,
+            isNew = true
+        )
     }
 }

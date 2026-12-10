@@ -57,3 +57,18 @@ data class Exercise(
     @ColumnInfo(name = "updated_at") val updatedAt: Long? = null,
     val archived: Boolean = false
 )
+
+fun formatWeightValue(weight: Double): String {
+    val scaled = kotlin.math.round(weight * 1000.0).toLong()
+    if (scaled == 0L) return "0"
+    if (scaled % 1000L == 0L) return (scaled / 1000L).toString()
+    return java.math.BigDecimal.valueOf(scaled, 3)
+        .stripTrailingZeros()
+        .toPlainString()
+}
+
+fun formatWeight(weight: Double?, unit: String = "kg", fallback: String = "–"): String {
+    if (weight == null) return fallback
+    val safeUnit = unit.ifBlank { "kg" }
+    return "${formatWeightValue(weight)} $safeUnit"
+}

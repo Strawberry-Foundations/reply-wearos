@@ -28,15 +28,22 @@ import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import com.google.android.horologist.annotations.ExperimentalHorologistApi
 import com.google.android.horologist.tiles.SuspendingTileService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.strawberryfoundations.wear.reply.MainActivity
 import org.strawberryfoundations.wear.reply.R
+import org.strawberryfoundations.wear.reply.room.AppDatabase
 
-private const val RESOURCES_VERSION = "1"
+private const val RESOURCES_VERSION = "2"
 private const val ICON_ID = "ic_workout"
 
-data class WorkoutState(
-    val exerciseName: String,
-    val completedSets: Int,
-    val totalSets: Int
+data class WorkoutTileState(
+    val title: String,
+    val primaryText: String,
+    val secondaryText: String,
+    val progress: Float,
+    val actionLabel: String,
+    val activeExerciseId: Long? = null
 )
 
 @OptIn(ExperimentalHorologistApi::class)
@@ -49,19 +56,93 @@ class MainTileService : SuspendingTileService() {
     override suspend fun tileRequest(
         requestParams: RequestBuilders.TileRequest
     ): TileBuilders.Tile {
-        val state = WorkoutState("Leg press", 3, 5)
+        val state = loadTileState()
 
         return TileBuilders.Tile.Builder()
             .setResourcesVersion(RESOURCES_VERSION)
+            .setFreshnessIntervalMillis(60_000L)
             .setTileTimeline(
                 TimelineBuilders.Timeline.Builder().addTimelineEntry(
                     TimelineBuilders.TimelineEntry.Builder().setLayout(
                         LayoutElementBuilders.Layout.Builder()
-                            .setRoot(ReplyTileRenderer.layout(this, requestParams.deviceConfiguration, state))
+                            .setRoot(
+                                ReplyTileRenderer.layout(
+                                    context = this,
+                                    deviceParameters = requestParams.deviceConfiguration,
+                                    data = state
+                                )
+                            )
                             .build()
                     ).build()
                 ).build()
             ).build()
+    }
+
+    private suspend fun loadTileState(): WorkoutTileState = withContext(Dispatchers.IO) {
+        val db = AppDatabase.getInstance(applicationContext)
+        val sessionDao = db.workoutSessionDao()
+        val exerciseDao = db.trainingDao()
+
+        val activeSession = sessionDao.getActiveSessionOnce()
+        if (activeSession != null) {
+            val exercise = exerciseDao.getById(activeSession.exerciseId)
+            val totalSets = activeSession.totalSets
+            val primaryText = if (totalSets != null && totalSets > 0) {
+                "${activeSession.setsCompleted} / $totalSets"
+            } else {
+                "${activeSession.setsCompleted} ${getString(R.string.sets)}"
+            }
+            val progress = if (totalSets != null && totalSets > 0) {
+                (activeSession.setsCompleted.toFloat() / totalSets).coerceIn(0f, 1f)
+            } else if (activeSession.setsCompleted > 0) {
+                1f
+            } else {
+                0f
+            }
+            return@withContext WorkoutTileState(
+                title = getString(R.string.active_workout),
+                primaryText = primaryText,
+                secondaryText = exercise?.name ?: getString(R.string.workout),
+                progress = progress,
+                actionLabel = getString(R.string.s_continue),
+                activeExerciseId = activeSession.exerciseId
+            )
+        }
+
+        val latestSession = sessionDao.getLatestSessionOnce()
+        if (latestSession != null) {
+            val exercise = exerciseDao.getById(latestSession.exerciseId)
+            val totalSets = latestSession.totalSets
+            val primaryText = if (totalSets != null && totalSets > 0) {
+                "${latestSession.setsCompleted} / $totalSets"
+            } else {
+                "${latestSession.setsCompleted} ${getString(R.string.sets)}"
+            }
+            val progress = if (totalSets != null && totalSets > 0) {
+                (latestSession.setsCompleted.toFloat() / totalSets).coerceIn(0f, 1f)
+            } else if (latestSession.setsCompleted > 0) {
+                1f
+            } else {
+                0f
+            }
+            return@withContext WorkoutTileState(
+                title = getString(R.string.app_name),
+                primaryText = primaryText,
+                secondaryText = exercise?.name ?: getString(R.string.workout),
+                progress = progress,
+                actionLabel = getString(R.string.tile_start)
+            )
+        }
+
+        val exerciseCount = exerciseDao.countActiveExercises()
+        val latestExercise = exerciseDao.getLatestOnce()
+        WorkoutTileState(
+            title = getString(R.string.app_name),
+            primaryText = exerciseCount.toString(),
+            secondaryText = latestExercise?.name ?: getString(R.string.workouts),
+            progress = 0f,
+            actionLabel = getString(R.string.tile_start)
+        )
     }
 }
 
@@ -70,30 +151,29 @@ object ReplyTileRenderer {
     fun layout(
         context: Context,
         deviceParameters: DeviceParameters,
-        data: WorkoutState
+        data: WorkoutTileState
     ): LayoutElement = materialScope(context, deviceParameters) {
-
-        val progress = if (data.totalSets > 0) data.completedSets.toFloat() / data.totalSets else 0f
-        val statusText = "${data.completedSets} / ${data.totalSets}"
-
         primaryLayout(
-            titleSlot = { text("Reply".layoutString) },
+            titleSlot = { text(data.title.layoutString) },
             margins = PrimaryLayoutMargins.MIN_PRIMARY_LAYOUT_MARGIN,
             mainSlot = {
                 graphicDataCard(
-                    onClick = launchAppClickable(context),
+                    onClick = launchAppClickable(context, data.activeExerciseId),
                     height = expand(),
                     colors = filledTonalCardColors(),
                     title = {
                         text(
-                            statusText.layoutString,
-                            typography = if (deviceParameters.screenWidthDp > 200)
-                                Typography.DISPLAY_LARGE else Typography.DISPLAY_SMALL
+                            data.primaryText.layoutString,
+                            typography = if (deviceParameters.screenWidthDp > 200) {
+                                Typography.DISPLAY_MEDIUM
+                            } else {
+                                Typography.DISPLAY_SMALL
+                            }
                         )
                     },
                     content = {
                         text(
-                            data.exerciseName.layoutString,
+                            data.secondaryText.layoutString,
                             typography = Typography.TITLE_SMALL
                         )
                     },
@@ -102,11 +182,11 @@ object ReplyTileRenderer {
                         constructGraphic(
                             mainContent = {
                                 circularProgressIndicator(
-                                    staticProgress = progress,
+                                    staticProgress = data.progress,
                                     dynamicProgress = DynamicFloat.onCondition(
                                         PlatformEventSources.isLayoutVisible()
                                     )
-                                        .use(progress)
+                                        .use(data.progress)
                                         .elseUse(0f)
                                         .animate(CircularProgressIndicatorDefaults.recommendedAnimationSpec),
                                     startAngleDegrees = 200f,
@@ -121,8 +201,8 @@ object ReplyTileRenderer {
                 )
             },
             bottomSlot = {
-                textEdgeButton(onClick = launchAppClickable(context)) {
-                    text("Start".layoutString)
+                textEdgeButton(onClick = launchAppClickable(context, data.activeExerciseId)) {
+                    text(data.actionLabel.layoutString)
                 }
             }
         )
@@ -131,28 +211,39 @@ object ReplyTileRenderer {
     fun resources(context: Context): ResourceBuilders.Resources {
         return ResourceBuilders.Resources.Builder()
             .setVersion(RESOURCES_VERSION)
-
             .addIdToImageMapping(
                 ICON_ID,
                 ResourceBuilders.ImageResource.Builder()
                     .setAndroidResourceByResId(
                         ResourceBuilders.AndroidImageResourceByResId.Builder()
-                            .setResourceId(R.drawable.ic_launcher)
+                            .setResourceId(R.drawable.ic_tile_workout)
                             .build()
                     ).build()
             ).build()
     }
 
-    private fun launchAppClickable(context: Context): ModifiersBuilders.Clickable {
+    private fun launchAppClickable(
+        context: Context,
+        exerciseId: Long? = null
+    ): ModifiersBuilders.Clickable {
+        val activityBuilder = ActionBuilders.AndroidActivity.Builder()
+            .setPackageName(context.packageName)
+            .setClassName("org.strawberryfoundations.wear.reply.MainActivity")
+
+        if (exerciseId != null && exerciseId > 0L) {
+            activityBuilder.addKeyToExtraMapping(
+                MainActivity.EXTRA_EXERCISE_ID,
+                ActionBuilders.AndroidLongExtra.Builder()
+                    .setValue(exerciseId)
+                    .build()
+            )
+        }
+
         return ModifiersBuilders.Clickable.Builder()
             .setOnClick(
                 ActionBuilders.LaunchAction.Builder()
-                    .setAndroidActivity(
-                        ActionBuilders.AndroidActivity.Builder()
-                            .setPackageName(context.packageName)
-                            .setClassName("org.strawberryfoundations.wear.reply.MainActivity")
-                            .build()
-                    ).build()
+                    .setAndroidActivity(activityBuilder.build())
+                    .build()
             ).build()
     }
 }

@@ -11,8 +11,17 @@ import org.strawberryfoundations.wear.reply.room.entities.Exercise
 
 @Dao
 interface ExerciseDao {
-    @Query("SELECT * FROM trainings")
+    @Query("SELECT * FROM trainings WHERE archived = 0")
     fun getAll(): Flow<List<Exercise>>
+
+    @Query("SELECT * FROM trainings WHERE archived = 1 ORDER BY updated_at DESC")
+    fun getAllArchived(): Flow<List<Exercise>>
+
+    @Query("SELECT * FROM trainings")
+    suspend fun getAllIncludingArchivedOnce(): List<Exercise>
+
+    @Query("UPDATE trainings SET archived = :archived, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setArchived(id: Long, archived: Boolean, updatedAt: Long = System.currentTimeMillis())
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(training: Exercise)
@@ -28,4 +37,10 @@ interface ExerciseDao {
 
     @Query("SELECT * FROM trainings WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): Exercise?
+
+    @Query("SELECT COUNT(*) FROM trainings WHERE archived = 0")
+    suspend fun countActiveExercises(): Int
+
+    @Query("SELECT * FROM trainings WHERE archived = 0 ORDER BY created_at DESC LIMIT 1")
+    suspend fun getLatestOnce(): Exercise?
 }

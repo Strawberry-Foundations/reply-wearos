@@ -25,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.MaterialTheme
@@ -32,7 +33,7 @@ import androidx.wear.compose.material3.Text
 import org.strawberryfoundations.wear.reply.R
 import org.strawberryfoundations.wear.reply.room.entities.SessionStatus
 import org.strawberryfoundations.wear.reply.room.entities.WorkoutSession
-import org.strawberryfoundations.wear.reply.ui.theme.darkenColor
+import org.strawberryfoundations.wear.reply.room.entities.formatWeightValue
 
 @Composable
 fun ExerciseProgressGraph(
@@ -43,39 +44,44 @@ fun ExerciseProgressGraph(
         .sortedBy { it.startedAt }
 
     val primaryColor = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val textMeasurer = rememberTextMeasurer()
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(156.dp)
+            .clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
         if (completedSessions.size < 2) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "📊",
-                        fontSize = 48.sp
+                        fontSize = 32.sp
                     )
                     Text(
                         text = stringResource(R.string.complete_two_trainings),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold
+                        color = onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
                     )
                     Text(
                         text = stringResource(R.string.to_see_progress),
                         style = MaterialTheme.typography.bodySmall,
-                        color = onSurfaceVariant
+                        color = onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -83,48 +89,50 @@ fun ExerciseProgressGraph(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 48.dp, end = 24.dp, top = 32.dp, bottom = 40.dp)
+                    .padding(start = 38.dp, end = 16.dp, top = 26.dp, bottom = 26.dp)
             ) {
                 val minWeight = completedSessions.minOf { it.currentWeight }.toFloat()
                 val maxWeight = completedSessions.maxOf { it.currentWeight }.toFloat()
                 val weightRange = (maxWeight - minWeight).coerceAtLeast(1f)
-                val paddedMin = (minWeight - weightRange * 0.1f).coerceAtLeast(0f)
-                val paddedMax = maxWeight + weightRange * 0.1f
-                val paddedRange = paddedMax - paddedMin
+                val paddedMin = (minWeight - weightRange * 0.12f).coerceAtLeast(0f)
+                val paddedMax = maxWeight + weightRange * 0.12f
+                val paddedRange = (paddedMax - paddedMin).coerceAtLeast(1f)
 
-                val gridLines = 5
+                val gridLines = 4
                 for (i in 0..gridLines) {
                     val y = size.height * (i.toFloat() / gridLines)
                     val weight = paddedMax - (paddedRange * (i.toFloat() / gridLines))
 
                     drawLine(
-                        color = onSurfaceVariant.copy(alpha = 0.15f),
+                        color = onSurfaceVariant.copy(alpha = 0.18f),
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.dp.toPx()
                     )
 
-                    val weightText = "%.1f".format(weight)
-                    val textLayoutResult = textMeasurer.measure(
-                        text = weightText,
-                        style = TextStyle(
-                            fontSize = 11.sp,
-                            color = onSurfaceVariant
+                    if (i % 2 == 0) {
+                        val weightText = formatWeightValue(weight.toDouble())
+                        val textLayoutResult = textMeasurer.measure(
+                            text = weightText,
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                color = onSurfaceVariant
+                            )
                         )
-                    )
-                    drawText(
-                        textLayoutResult = textLayoutResult,
-                        topLeft = Offset(
-                            x = -textLayoutResult.size.width - 8.dp.toPx(),
-                            y = y - textLayoutResult.size.height / 2
+                        drawText(
+                            textLayoutResult = textLayoutResult,
+                            topLeft = Offset(
+                                x = -textLayoutResult.size.width - 6.dp.toPx(),
+                                y = y - textLayoutResult.size.height / 2f
+                            )
                         )
-                    )
+                    }
                 }
 
                 val points = completedSessions.mapIndexed { index, session ->
                     val x = size.width * (index.toFloat() / (completedSessions.size - 1))
                     val normalizedWeight = (session.currentWeight.toFloat() - paddedMin) / paddedRange
-                    val y = size.height * (1 - normalizedWeight)
+                    val y = size.height * (1f - normalizedWeight)
                     Offset(x, y)
                 }
 
@@ -139,8 +147,8 @@ fun ExerciseProgressGraph(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            primaryColor.copy(alpha = 0.3f),
-                            primaryColor.copy(alpha = 0.05f)
+                            primaryColor.copy(alpha = 0.32f),
+                            primaryColor.copy(alpha = 0.04f)
                         )
                     )
                 )
@@ -155,43 +163,52 @@ fun ExerciseProgressGraph(
                 drawPath(
                     path = path,
                     color = primaryColor,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
+                val labelStep = maxOf(1, completedSessions.size / 4)
                 points.forEachIndexed { index, point ->
                     val session = completedSessions[index]
 
                     drawCircle(
                         color = primaryColor,
-                        radius = 6.dp.toPx(),
+                        radius = 4.5.dp.toPx(),
                         center = point
                     )
                     drawCircle(
                         color = Color.White,
-                        radius = 3.dp.toPx(),
+                        radius = 2.dp.toPx(),
                         center = point
                     )
 
-                    val weightText = "%.1f".format(session.currentWeight)
-                    val valueLayoutResult = textMeasurer.measure(
-                        text = weightText,
-                        style = TextStyle(
-                            fontSize = 10.sp,
-                            color = darkenColor(primaryColor, 0.7f),
-                            fontWeight = FontWeight.Bold
+                    val showValueLabel = completedSessions.size <= 5 ||
+                        index == 0 ||
+                        index == completedSessions.lastIndex ||
+                        index % labelStep == 0
+
+                    if (showValueLabel) {
+                        val weightText = formatWeightValue(session.currentWeight)
+                        val valueLayoutResult = textMeasurer.measure(
+                            text = weightText,
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                color = onSurface,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
-                    drawText(
-                        textLayoutResult = valueLayoutResult,
-                        topLeft = Offset(
-                            x = point.x - valueLayoutResult.size.width / 2,
-                            y = point.y - valueLayoutResult.size.height - 12.dp.toPx()
+                        val labelX = (point.x - valueLayoutResult.size.width / 2f)
+                            .coerceIn(0f, (size.width - valueLayoutResult.size.width).coerceAtLeast(0f))
+                        val labelY = (point.y - valueLayoutResult.size.height - 8.dp.toPx())
+                            .coerceAtLeast(-20.dp.toPx())
+                        drawText(
+                            textLayoutResult = valueLayoutResult,
+                            topLeft = Offset(x = labelX, y = labelY)
                         )
-                    )
+                    }
                 }
 
                 completedSessions.forEachIndexed { index, _ ->
-                    if (index % maxOf(1, completedSessions.size / 6) == 0 || index == completedSessions.size - 1) {
+                    if (index % maxOf(1, completedSessions.size / 5) == 0 || index == completedSessions.lastIndex) {
                         val x = size.width * (index.toFloat() / (completedSessions.size - 1))
                         val labelText = "#${index + 1}"
                         val labelLayoutResult = textMeasurer.measure(
@@ -201,11 +218,13 @@ fun ExerciseProgressGraph(
                                 color = onSurfaceVariant
                             )
                         )
+                        val labelX = (x - labelLayoutResult.size.width / 2f)
+                            .coerceIn(0f, (size.width - labelLayoutResult.size.width).coerceAtLeast(0f))
                         drawText(
                             textLayoutResult = labelLayoutResult,
                             topLeft = Offset(
-                                x = x - labelLayoutResult.size.width / 2,
-                                y = size.height + 8.dp.toPx()
+                                x = labelX,
+                                y = size.height + 6.dp.toPx()
                             )
                         )
                     }
@@ -215,7 +234,7 @@ fun ExerciseProgressGraph(
                 val yLabelResult = textMeasurer.measure(
                     text = yAxisLabel,
                     style = TextStyle(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = onSurfaceVariant,
                         fontWeight = FontWeight.Bold
                     )
@@ -223,8 +242,8 @@ fun ExerciseProgressGraph(
                 drawText(
                     textLayoutResult = yLabelResult,
                     topLeft = Offset(
-                        x = -yLabelResult.size.width - 8.dp.toPx(),
-                        y = -20.dp.toPx()
+                        x = -yLabelResult.size.width - 6.dp.toPx(),
+                        y = -18.dp.toPx()
                     )
                 )
             }

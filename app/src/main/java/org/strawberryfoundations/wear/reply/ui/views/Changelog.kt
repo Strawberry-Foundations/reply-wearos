@@ -14,27 +14,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import org.strawberryfoundations.wear.reply.R
 import org.strawberryfoundations.wear.reply.core.Changelog
 import org.strawberryfoundations.wear.reply.core.ChangelogEntry
@@ -54,27 +52,27 @@ private fun getTagColor(tag: String?): Color {
 
 @Composable
 fun ChangelogView() {
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    val rotaryFocusRequester = remember { FocusRequester() }
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
     ScreenScaffold(
         scrollState = listState
     ) { paddingValues ->
-        ScalingLazyColumn(
+        TransformingLazyColumn(
             state = listState,
             contentPadding = paddingValues,
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(rotaryFocusRequester)
-                .requestFocusOnHierarchyActive()
-                .rotaryScrollable(
-                    behavior = RotaryScrollableDefaults.behavior(listState),
-                    focusRequester = rotaryFocusRequester
-                )
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Header
             item {
-                ListHeader {
+                ListHeader(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                    transformation = SurfaceTransformation(transformationSpec)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Newspaper,
@@ -82,25 +80,20 @@ fun ChangelogView() {
                             modifier = Modifier
                                 .padding(end = 8.dp)
                                 .size(20.dp),
-                            tint = Color(0xFFFFFFFF)
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(R.string.whats_new),
                             style = MaterialTheme.typography.displayLarge,
-                            color = Color(0xFFFFFFFF)
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
-            
+
             // Changelog entries
-            items(Changelog.entries) { entry ->
+            items(Changelog.entries, key = { it.version }) { entry ->
                 ChangelogCard(entry)
-            }
-            
-            // Bottom spacer
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -111,11 +104,8 @@ fun ChangelogCard(entry: ChangelogEntry) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .background(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(16.dp)
-            )
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(12.dp)
     ) {
         // Version header
@@ -130,16 +120,16 @@ fun ChangelogCard(entry: ChangelogEntry) {
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-            
+
             Text(
                 text = entry.date,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        
+
+        Spacer(modifier = Modifier.height(6.dp))
+
         // Changes list with colored tags
         entry.changes.forEach { change ->
             val tagRegex = Regex("^\\[(.+?)\\]\\s*")
@@ -162,7 +152,7 @@ fun ChangelogCard(entry: ChangelogEntry) {
 
                 if (tag != null) {
                     Text(
-                        text = "[${tag}]",
+                        text = "[$tag]",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = getTagColor(tag),
@@ -173,8 +163,7 @@ fun ChangelogCard(entry: ChangelogEntry) {
                 Text(
                     text = rest,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 16.sp
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

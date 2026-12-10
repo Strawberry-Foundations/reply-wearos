@@ -72,18 +72,33 @@ class GoogleSansFlex {
 
     @OptIn(ExperimentalTextApi::class)
     val labelFontFamily = FontFamily(
-            Font(
-                R.font.google_sans_flex,
-                variationSettings = FontVariation.Settings(
-                    settings = arrayOf(
-                        FontVariation.weight(800),
-                        FontVariation.width(100f),
-                        FontVariation.grade(0),
-                        FontVariation.Setting("ROND", 100f)
-                    )
+        Font(
+            R.font.google_sans_flex,
+            variationSettings = FontVariation.Settings(
+                settings = arrayOf(
+                    FontVariation.weight(800),
+                    FontVariation.width(100f),
+                    FontVariation.grade(0),
+                    FontVariation.Setting("ROND", 100f)
                 )
             )
         )
+    )
+
+    @OptIn(ExperimentalTextApi::class)
+    val numeralFontFamily = FontFamily(
+        Font(
+            R.font.google_sans_flex,
+            variationSettings = FontVariation.Settings(
+                settings = arrayOf(
+                    FontVariation.weight(700),
+                    FontVariation.width(100f),
+                    FontVariation.grade(0),
+                    FontVariation.Setting("ROND", 100f)
+                )
+            )
+        )
+    )
 
     @OptIn(ExperimentalTextApi::class)
     val arcFontFamily = FontFamily(

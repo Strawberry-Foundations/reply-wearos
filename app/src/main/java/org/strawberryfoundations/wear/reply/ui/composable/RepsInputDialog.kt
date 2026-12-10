@@ -1,17 +1,21 @@
 package org.strawberryfoundations.wear.reply.ui.composable
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,47 +24,46 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
-import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
-import androidx.wear.compose.foundation.rotary.rotaryScrollable
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Dialog
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
 import org.strawberryfoundations.material.symbols.MaterialSymbols
 import org.strawberryfoundations.material.symbols.default.Check
 import org.strawberryfoundations.wear.reply.R
+import org.strawberryfoundations.wear.reply.ui.theme.AppColors
 
 @Composable
 fun RepsInputDialog(
     initialReps: Int = 10,
     onDismiss: () -> Unit,
-    onConfirm: (Int) -> Unit
+    onConfirm: (Int) -> Unit,
+    useHapticFeedback: Boolean = true
 ) {
-    var reps by remember { mutableIntStateOf(initialReps) }
+    var reps by remember { mutableIntStateOf(initialReps.coerceAtLeast(1)) }
     var isVisible by remember { mutableStateOf(true) }
     val haptic = LocalHapticFeedback.current
-    val listState = rememberScalingLazyListState()
-    val rotaryFocusRequester = remember { FocusRequester() }
+    val listState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
     Dialog(
         visible = isVisible,
@@ -74,146 +77,153 @@ fun RepsInputDialog(
             edgeButton = {
                 EdgeButton(
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onConfirm(reps)
+                        if (useHapticFeedback) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        }
                         isVisible = false
+                        onConfirm(reps)
                     },
                     buttonSize = EdgeButtonSize.Medium,
+                    modifier = Modifier.scrollable(
+                        state = listState,
+                        orientation = Orientation.Vertical,
+                        reverseDirection = true,
+                        overscrollEffect = rememberOverscrollEffect()
+                    )
                 ) {
                     Icon(
-                        MaterialSymbols.Default.Check,
+                        imageVector = MaterialSymbols.Default.Check,
                         contentDescription = stringResource(R.string.confirm)
                     )
                 }
             }
         ) { paddingValues ->
-            ScalingLazyColumn(
+            TransformingLazyColumn(
                 state = listState,
                 contentPadding = paddingValues,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(rotaryFocusRequester)
-                    .requestFocusOnHierarchyActive()
-                    .rotaryScrollable(
-                        RotaryScrollableDefaults.behavior(listState),
-                        rotaryFocusRequester
-                    ),
+                modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                autoCentering = null,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text(
-                        text = stringResource(R.string.enter_reps),
-                        style = MaterialTheme.typography.displayMedium,
-                        fontSize = 17.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                item {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    ListHeader(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.enter_reps),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
                 // Reps picker
                 item {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                     ) {
-                        IconButton(
+                        FilledTonalIconButton(
                             onClick = {
                                 if (reps > 1) {
                                     reps--
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (useHapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
                             },
-                            modifier = Modifier.size(32.dp)
+                            enabled = reps > 1,
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                Icons.Filled.Remove,
-                                contentDescription = null,
-                                tint = Color(0xFFFF5252),
-                                modifier = Modifier.size(20.dp)
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = "-",
+                                tint = if (reps > 1) {
+                                    AppColors.Negative
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                },
+                                modifier = Modifier.size(22.dp)
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
                         Text(
                             text = reps.toString(),
-                            style = MaterialTheme.typography.displayLarge,
-                            fontSize = 40.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.width(60.dp),
+                            style = MaterialTheme.typography.numeralExtraLarge,
+                            modifier = Modifier.widthIn(min = 52.dp),
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.primary
                         )
 
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        IconButton(
+                        FilledTonalIconButton(
                             onClick = {
                                 reps++
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (useHapticFeedback) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(44.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = Color(0xFF66BB6A),
-                                modifier = Modifier.size(20.dp)
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "+",
+                                tint = AppColors.Positive,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
-
-                // Quick select buttons
+                // Quick select buttons (2x2 grid for >= 44dp touch targets)
                 item {
                     FlowRow(
-                        modifier = Modifier.fillMaxWidth(0.92f),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        maxItemsInEachRow = 2
                     ) {
                         listOf(8, 10, 12, 15).forEach { quickRep ->
+                            val selected = reps == quickRep
                             FilledTonalButton(
                                 onClick = {
                                     reps = quickRep
-                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    if (useHapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    }
                                 },
-                                modifier = Modifier.size(width = 42.dp, height = 32.dp),
-                                colors = if (reps == quickRep) {
+                                modifier = Modifier
+                                    .width(56.dp)
+                                    .height(44.dp),
+                                colors = if (selected) {
                                     ButtonDefaults.buttonColors()
                                 } else {
                                     ButtonDefaults.filledTonalButtonColors()
                                 }
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = quickRep.toString(),
-                                        fontSize = 12.sp
-                                    )
-                                }
+                                Text(
+                                    text = quickRep.toString(),
+                                    style = MaterialTheme.typography.numeralMedium,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
-                }
-
-                item {
-                    Spacer(modifier = Modifier.height(2.dp))
                 }
             }
         }
     }
 }
-
